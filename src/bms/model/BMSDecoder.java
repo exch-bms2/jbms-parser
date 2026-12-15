@@ -196,7 +196,7 @@ public class BMSDecoder extends ChartDecoder {
 					// RANDOM制御系
 					if (matchesReserveWord(line, "RANDOM")) {
 						try {
-							final int r = Integer.parseInt(line.substring(8).trim());
+							final int r = Integer.parseInt(argument(line, 8));
 							randoms.add(r);
 							if (selectedRandom != null) {
 								crandom.add(selectedRandom[randoms.size() - 1]);
@@ -211,7 +211,7 @@ public class BMSDecoder extends ChartDecoder {
 						// RANDOM分岐開始
 						if(!crandom.isEmpty()) {
 							try {
-								skip.add((crandom.getLast() != Integer.parseInt(line.substring(4).trim())));
+								skip.add((crandom.getLast() != Integer.parseInt(argument(line, 4))));
 							} catch (NumberFormatException e) {
 								log.add(new DecodeLog(WARNING, "#IFに数字が定義されていません"));
 							}
@@ -250,30 +250,31 @@ public class BMSDecoder extends ChartDecoder {
 								log.add(new DecodeLog(WARNING, "小節に数字が定義されていません : " + line));
 							}
 						} else if (matchesReserveWord(line, "BPM")) {
-							if (line.charAt(4) == ' ') {
+							if (line.length() == 4 || line.charAt(4) == ' ') {
 								// BPMは小数点のケースがある(FREEDOM DiVE)
 								try {
-									final String arg = line.substring(5).trim();
+									final String arg = argument(line, 5);
 									double bpm = Double.parseDouble(arg);
 									if(bpm > 0) {
 										model.setBpm(bpm);
 									} else {
-										log.add(new DecodeLog(WARNING, "#negative BPMはサポートされていません : " + line));
+										log.add(new DecodeLog(WARNING, "0以下のBPMはサポートされていません : " + line));
 									}
 								} catch (NumberFormatException e) {
 									log.add(new DecodeLog(WARNING, "#BPMに数字が定義されていません : " + line));
 								}
 							} else {
 								try {
-									double bpm = Double.parseDouble(line.substring(7).trim());
+									double bpm = Double.parseDouble(argument(line, 7));
 									if(bpm > 0) {
-										if(base == 62) {
-											bpmtable.put(ChartDecoder.parseInt62(line, 4), bpm);
+										final int index = parseIndex(line, 4, base);
+										if(index >= 0) {
+											bpmtable.put(index, bpm);
 										} else {
-											bpmtable.put(ChartDecoder.parseInt36(line, 4), bpm);
+											log.add(new DecodeLog(WARNING, "#BPMxxの番号が不正です : " + line));
 										}
 									} else {
-										log.add(new DecodeLog(WARNING, "#negative BPMはサポートされていません : " + line));
+										log.add(new DecodeLog(WARNING, "0以下のBPMはサポートされていません : " + line));
 									}
 								} catch (NumberFormatException e) {
 									log.add(new DecodeLog(WARNING, "#BPMxxに数字が定義されていません : " + line));
@@ -282,16 +283,12 @@ public class BMSDecoder extends ChartDecoder {
 						} else if (matchesReserveWord(line, "WAV")) {
 							// 音源ファイル
 							if (line.length() >= 8) {
-								try {
-									final String file_name = line.substring(7).trim().replace('\\', '/');
-									if(base == 62) {
-										wm[ChartDecoder.parseInt62(line, 4)] = wavlist.size();
-									} else {
-										wm[ChartDecoder.parseInt36(line, 4)] = wavlist.size();
-									}
-									wavlist.add(file_name);
-								} catch (NumberFormatException e) {
-									log.add(new DecodeLog(WARNING, "#WAVxxは不十分な定義です : " + line));
+								final int index = parseIndex(line, 4, base);
+								if(index >= 0) {
+									wm[index] = wavlist.size();
+									wavlist.add(line.substring(7).trim().replace('\\', '/'));
+								} else {
+									log.add(new DecodeLog(WARNING, "#WAVxxの番号が不正です : " + line));
 								}
 							} else {
 								log.add(new DecodeLog(WARNING, "#WAVxxは不十分な定義です : " + line));
@@ -299,16 +296,12 @@ public class BMSDecoder extends ChartDecoder {
 						} else if (matchesReserveWord(line, "BMP")) {
 							// BGAファイル
 							if (line.length() >= 8) {
-								try {
-									final String file_name = line.substring(7).trim().replace('\\', '/');
-									if(base == 62) {
-										bm[ChartDecoder.parseInt62(line, 4)] = bgalist.size();
-									} else {
-										bm[ChartDecoder.parseInt36(line, 4)] = bgalist.size();
-									}
-									bgalist.add(file_name);
-								} catch (NumberFormatException e) {
-									log.add(new DecodeLog(WARNING, "#BMPxxは不十分な定義です : " + line));
+								final int index = parseIndex(line, 4, base);
+								if(index >= 0) {
+									bm[index] = bgalist.size();
+									bgalist.add(line.substring(7).trim().replace('\\', '/'));
+								} else {
+									log.add(new DecodeLog(WARNING, "#BMPxxの番号が不正です : " + line));
 								}
 							} else {
 								log.add(new DecodeLog(WARNING, "#BMPxxは不十分な定義です : " + line));
@@ -321,10 +314,11 @@ public class BMSDecoder extends ChartDecoder {
 										stop = Math.abs(stop);
 										log.add(new DecodeLog(WARNING, "#negative STOPはサポートされていません : " + line));
 									}
-									if(base == 62) {
-										stoptable.put(ChartDecoder.parseInt62(line, 5), stop);
+									final int index = parseIndex(line, 5, base);
+									if(index >= 0) {
+										stoptable.put(index, stop);
 									} else {
-										stoptable.put(ChartDecoder.parseInt36(line, 5), stop);
+										log.add(new DecodeLog(WARNING, "#STOPxxの番号が不正です : " + line));
 									}
 								} catch (NumberFormatException e) {
 									log.add(new DecodeLog(WARNING, "#STOPxxに数字が定義されていません : " + line));
@@ -336,10 +330,11 @@ public class BMSDecoder extends ChartDecoder {
 							if (line.length() >= 11) {
 								try {
 									double scroll = Double.parseDouble(line.substring(10).trim());
-									if(base == 62) {
-										scrolltable.put(ChartDecoder.parseInt62(line, 7), scroll);
+									final int index = parseIndex(line, 7, base);
+									if(index >= 0) {
+										scrolltable.put(index, scroll);
 									} else {
-										scrolltable.put(ChartDecoder.parseInt36(line, 7), scroll);
+										log.add(new DecodeLog(WARNING, "#SCROLLxxの番号が不正です : " + line));
 									}
 								} catch (NumberFormatException e) {
 									log.add(new DecodeLog(WARNING, "#SCROLLxxに数字が定義されていません : " + line));
@@ -351,10 +346,11 @@ public class BMSDecoder extends ChartDecoder {
 							if (line.length() >= 10) {
 								try {
 									double speed = Double.parseDouble(line.substring(9).trim());
-									if(base == 62) {
-										speedtable.put(ChartDecoder.parseInt62(line, 6), speed);
+									final int index = parseIndex(line, 6, base);
+									if(index >= 0) {
+										speedtable.put(index, speed);
 									} else {
-										speedtable.put(ChartDecoder.parseInt36(line, 6), speed);
+										log.add(new DecodeLog(WARNING, "#SPEEDxxの番号が不正です : " + line));
 									}
 								} catch (NumberFormatException e) {
 									log.add(new DecodeLog(WARNING, "#SPEEDxxに数字が定義されていません : " + line));
@@ -367,8 +363,7 @@ public class BMSDecoder extends ChartDecoder {
 								if (line.length() > cw.name().length() + 2 && matchesReserveWord(line, cw.name())) {
 									DecodeLog log = cw.function.apply(model, line.substring(cw.name().length() + 2).trim());
 									if (log != null) {
-										this.log.add(log);
-										Logger.getGlobal().warning(model.getTitle() + " - " + log.getMessage() + " : " + line);
+										this.log.add(new DecodeLog(log.getState(), log.getMessage() + " : " + line));
 									}
 									break;
 								}
@@ -422,7 +417,7 @@ public class BMSDecoder extends ChartDecoder {
 
 			if(tl[0].getBPM() == 0) {
 				log.add(new DecodeLog(ERROR, "開始BPMが定義されていないため、BMS解析に失敗しました"));
-				Logger.getGlobal().severe(location + ":BMSファイル解析失敗: 開始BPMが定義されていません");
+				printLog(location);
 				return null;
 			}
 
@@ -457,7 +452,6 @@ public class BMSDecoder extends ChartDecoder {
 			}
 			model.setMD5(convertHexString(md5digest.digest()));
 			model.setSHA256(convertHexString(sha256digest.digest()));
-			log.add(new DecodeLog(INFO, "#PLAYER定義が1にもかかわらず2P側のノーツ定義が存在します"));
 			Logger.getGlobal().fine("BMSデータ解析時間(ms) :" + (System.currentTimeMillis() - time));
 
 			if (selectedRandom == null) {
@@ -482,6 +476,22 @@ public class BMSDecoder extends ChartDecoder {
 			e.printStackTrace();
 		}
 		return null;
+	}
+
+	/**
+	 * 行の指定位置以降を引数として取得する。引数がない場合は空文字列を返す
+	 */
+	private static String argument(String line, int index) {
+		return line.length() > index ? line.substring(index).trim() : "";
+	}
+
+	/**
+	 * 行の指定位置にある2桁の定義番号を取得する。不正な場合は-1を返す
+	 */
+	private static int parseIndex(String line, int index, int base) {
+		final char c1 = line.charAt(index);
+		final char c2 = line.charAt(index + 1);
+		return base == 62 ? ChartDecoder.parseInt62(c1, c2) : ChartDecoder.parseInt36(c1, c2);
 	}
 
 	private boolean matchesReserveWord(String line, String s) {
@@ -669,7 +679,7 @@ enum CommandWord {
 			if (player >= 1 && player < 3) {
 				model.setPlayer(player);
 			} else {
-				return new DecodeLog(WARNING, "#PLAYERに規定外の数字が定義されています : " + player);
+				return new DecodeLog(WARNING, "#PLAYERに規定外の数字が定義されています");
 			}
 		} catch (NumberFormatException e) {
 			return new DecodeLog(WARNING, "#PLAYERに数字が定義されていません");
@@ -708,7 +718,7 @@ enum CommandWord {
 				model.setJudgerank(rank);
 				model.setJudgerankType(BMSModel.JudgeRankType.BMS_RANK);
 			} else {
-				return new DecodeLog(WARNING, "#RANKに規定外の数字が定義されています : " + rank);
+				return new DecodeLog(WARNING, "#RANKに規定外の数字が定義されています");
 			}
 		} catch (NumberFormatException e) {
 			return new DecodeLog(WARNING, "#RANKに数字が定義されていません");
@@ -723,7 +733,7 @@ enum CommandWord {
 				model.setJudgerank(rank);
 				model.setJudgerankType(BMSModel.JudgeRankType.BMS_DEFEXRANK);
 			} else {
-				return new DecodeLog(WARNING, "#DEFEXRANK 1以下はサポートしていません" + rank);
+				return new DecodeLog(WARNING, "#DEFEXRANK 1未満はサポートしていません");
 			}
 		} catch (NumberFormatException e) {
 			return new DecodeLog(WARNING, "#DEFEXRANKに数字が定義されていません");
@@ -767,6 +777,9 @@ enum CommandWord {
 	LNOBJ ((model, arg) -> {
 		try {
 			if (model.getBase() == 62) {
+				if (arg.length() < 2) {
+					return new DecodeLog(WARNING, "#LNOBJは不十分な定義です");
+				}
 				model.setLnobj(ChartDecoder.parseInt62(arg, 0));
 			} else {
 				model.setLnobj(Integer.parseInt(arg.toUpperCase(), 36));

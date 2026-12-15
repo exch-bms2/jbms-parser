@@ -134,7 +134,7 @@ public class Section {
 					if (bpmIndex >= 0) {
 						bpmchange.put(pos, bpmtable.valueAt(bpmIndex));
 					} else {
-						log.add(new DecodeLog(WARNING, "未定義のBPM変化を参照しています : " + data));
+						log.add(new DecodeLog(WARNING, "未定義のBPM変化を参照しています : " + toId(data)));
 					}
 				});
 				break;
@@ -145,7 +145,7 @@ public class Section {
 					if (stopIndex >= 0) {
 						stop.put(pos, stoptable.valueAt(stopIndex));
 					} else {
-						log.add(new DecodeLog(WARNING, "未定義のSTOPを参照しています : " + data));
+						log.add(new DecodeLog(WARNING, "未定義のSTOPを参照しています : " + toId(data)));
 					}
 				});
 				break;
@@ -156,7 +156,7 @@ public class Section {
 					if (scrollIndex >= 0) {
 						scroll.put(pos, scrolltable.valueAt(scrollIndex));
 					} else {
-						log.add(new DecodeLog(WARNING, "未定義のSCROLLを参照しています : " + data));
+						log.add(new DecodeLog(WARNING, "未定義のSCROLLを参照しています : " + toId(data)));
 					}
 				});
 				break;
@@ -166,7 +166,7 @@ public class Section {
 					if (speedIndex >= 0) {
 						speed.put(pos, speedtable.valueAt(speedIndex));
 					} else {
-						log.add(new DecodeLog(WARNING, "未定義のSPEEDを参照しています : " + data));
+						log.add(new DecodeLog(WARNING, "未定義のSPEEDを参照しています : " + toId(data)));
 					}
 				});
 				break;
@@ -185,19 +185,15 @@ public class Section {
 			// 5/10KEY -> 7/14KEY
 			if(ch2 == 7 || ch2 == 8) {
 				final Mode mode = (model.getMode() == Mode.BEAT_5K) ? Mode.BEAT_7K : (model.getMode() == Mode.BEAT_10K ? Mode.BEAT_14K : null);
-				if(mode != null) {
-					this.processData(line, (pos, data) -> {
-						model.setMode(mode);
-					});
+				if(mode != null && hasData(line)) {
+					model.setMode(mode);
 				}
 			}
 			// 5/7KEY -> 10/14KEY			
 			if(basech == P2_KEY_BASE || basech == P2_INVISIBLE_KEY_BASE || basech == P2_LONG_KEY_BASE || basech ==P2_MINE_KEY_BASE) {
 				final Mode mode = (model.getMode() == Mode.BEAT_5K) ? Mode.BEAT_10K : (model.getMode() == Mode.BEAT_7K ? Mode.BEAT_14K : null);
-				if(mode != null) {
-					this.processData(line, (pos, data) -> {
-						model.setMode(mode);
-					});
+				if(mode != null && hasData(line)) {
+					model.setMode(mode);
 				}
 			}			
 		}
@@ -209,6 +205,7 @@ public class Section {
 		final int lindex = line.length();
 		final int split = (lindex - findex) / 2;
 		int[] result = new int[split];
+		boolean invalid = false;
 		for (int i = 0; i < split; i++) {
 			if (base == 62) {
 				result[i] = ChartDecoder.parseInt62(line.charAt(findex + i * 2), line.charAt(findex + i * 2 + 1));
@@ -216,9 +213,12 @@ public class Section {
 				result[i] = ChartDecoder.parseInt36(line.charAt(findex + i * 2), line.charAt(findex + i * 2 + 1));
 			}
 			if(result[i] == -1) {
-				log.add(new DecodeLog(WARNING, model.getTitle() + ":チャンネル定義中の不正な値:" + line));
+				invalid = true;
 				result[i] = 0;
 			}
+		}
+		if(invalid) {
+			logInvalidData(line);
 		}
 		return result;			
 	}
@@ -229,6 +229,7 @@ public class Section {
 		final int lindex = line.length();
 		final int split = (lindex - findex) / 2;
 		int result;
+		boolean invalid = false;
 		for (int i = 0; i < split; i++) {
 			if (base == 62) {
 				result = ChartDecoder.parseInt62(line.charAt(findex + i * 2), line.charAt(findex + i * 2 + 1));
@@ -238,9 +239,47 @@ public class Section {
 			if(result > 0) {
 				processor.process((double)i / split, result);
 			} else if(result == -1){
-				log.add(new DecodeLog(WARNING, model.getTitle() + ":チャンネル定義中の不正な値:" + line));				
+				invalid = true;
 			}
 		}
+		if(invalid) {
+			logInvalidData(line);
+		}
+	}
+
+	private void logInvalidData(String line) {
+		log.add(new DecodeLog(WARNING, model.getTitle() + ":チャンネル定義中の不正な値:" + line));
+	}
+
+	/**
+	 * チャンネル定義に0以外の有効な値が含まれるかどうかを返す。不正な値は無視し、ログも出さない
+	 */
+	private boolean hasData(String line) {
+		final int base = model.getBase();
+		final int lindex = line.length();
+		for (int i = line.indexOf(":") + 1; i + 1 < lindex; i += 2) {
+			final char c1 = line.charAt(i);
+			final char c2 = line.charAt(i + 1);
+			if ((base == 62 ? ChartDecoder.parseInt62(c1, c2) : ChartDecoder.parseInt36(c1, c2)) > 0) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * 定義番号を譜面上の2桁の表記に変換する
+	 */
+	private String toId(int data) {
+		if (model.getBase() == 62) {
+			return ChartDecoder.toBase62(data);
+		}
+		final String id = Integer.toString(data, 36).toUpperCase(Locale.ROOT);
+		return id.length() < 2 ? "0" + id : id;
+	}
+
+	private static String noteName(Note note) {
+		return note instanceof MineNote ? "地雷ノート" : note instanceof LongNote ? "ロングノート" : "通常ノート";
 	}
 	
 	interface DataProcessor {
@@ -347,6 +386,8 @@ public class Section {
 			}
 			final int key = tmpkey;
 			if(key == -1) {
+				// 使用しないレーンでも不正な値は報告する
+				this.processData(line, (pos, data) -> {});
 				continue;
 			}
 			switch (channel) {
@@ -392,7 +433,7 @@ public class Section {
 								startln[key] = null;
 								lastNoteTimeLine[key] = tl;
 							} else {
-								log.add(new DecodeLog(WARNING, "LNオブジェクトの対応が取れません。レーン: " + key
+								log.add(new DecodeLog(WARNING, "LNオブジェクトの対応が取れません。レーン: " + (key + 1)
 										+ " - Time(ms):" + tl2.getTime()));
 							}
 						}
@@ -418,7 +459,7 @@ public class Section {
 						if (startln[key] == null) {
 							if(tl.existNote(key)) {
 								Note note = tl.getNote(key);
-								log.add(new DecodeLog(WARNING, "LN開始位置に通常ノートが存在します。レーン: "
+								log.add(new DecodeLog(WARNING, "LN開始位置に" + noteName(note) + "が存在します。レーン: "
 										+ (key + 1) + " - Time(ms):" + tl.getTime()));
 								if(note instanceof NormalNote && note.getWav() != wavmap[data]) {
 									tl.addBackGroundNote(note);
@@ -436,7 +477,7 @@ public class Section {
 							final TimeLine tl2 = tlcache.valueAt(i).timeline;
 							if(tl2.existNote(key)){
 								Note note = tl2.getNote(key);
-								log.add(new DecodeLog(WARNING, "LN内に通常ノートが存在します。レーン: "
+								log.add(new DecodeLog(WARNING, "LN内に" + noteName(note) + "が存在します。レーン: "
 										+ (key + 1) + " - Time(ms):" + tl2.getTime()));
 								tl2.setNote(key, null);
 								if(lastNoteTimeLine[key] == tl2) {

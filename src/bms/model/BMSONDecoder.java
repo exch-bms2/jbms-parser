@@ -86,7 +86,7 @@ public class BMSONDecoder extends ChartDecoder {
 
 		model.setBmsonJudgeRank(bmson.info.declaredJudgeRank());
 		if (bmson.info.judge_rank < 0) {
-			log.add(new DecodeLog(WARNING, "judge_rankが0以下です。judge_rank = " + bmson.info.judge_rank));
+			log.add(new DecodeLog(WARNING, "judge_rankが0未満です。judge_rank = " + bmson.info.judge_rank));
 		} else if (bmson.info.judge_rank < 5) {
 			model.setJudgerank(bmson.info.judge_rank);
 			log.add(new DecodeLog(WARNING, "judge_rankの定義が仕様通りでない可能性があります。judge_rank = " + bmson.info.judge_rank));
@@ -160,7 +160,7 @@ public class BMSONDecoder extends ChartDecoder {
 					getTimeLine(bpmy, resolution).setBPM(bmson.bpm_events[bpmpos].bpm);					
 				} else {
 					log.add(new DecodeLog(WARNING,
-							"negative BPMはサポートされていません - y : " + bmson.bpm_events[bpmpos].y + " bpm : " + bmson.bpm_events[bpmpos].bpm));
+							"0以下のBPMはサポートされていません - y : " + bmson.bpm_events[bpmpos].y + " bpm : " + bmson.bpm_events[bpmpos].bpm));
 				}
 				bpmpos++;
 			} else if (stopy != Integer.MAX_VALUE) {
@@ -170,7 +170,7 @@ public class BMSONDecoder extends ChartDecoder {
 							/ (tl.getBPM() * resolution)));					
 				} else {
 					log.add(new DecodeLog(WARNING,
-							"negative STOPはサポートされていません - y : " + bmson.stop_events[stoppos].y + " bpm : " + bmson.stop_events[stoppos].duration));					
+							"negative STOPはサポートされていません - y : " + bmson.stop_events[stoppos].y + " duration : " + bmson.stop_events[stoppos].duration));					
 				}
 				stoppos++;
 			}
