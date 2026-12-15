@@ -26,7 +26,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 public class BMSONDecoder extends ChartDecoder {
 
-	private final ObjectMapper mapper = new ObjectMapper();
+	/**
+	 * 生成コストが高いため全デコーダーで共有する。設定を変更しない限りスレッドセーフ
+	 */
+	private static final ObjectMapper mapper = new ObjectMapper();
 
 	private BMSModel model;
 
@@ -126,8 +129,10 @@ public class BMSONDecoder extends ChartDecoder {
 				}
 			}
 		}
-		List<LongNote>[] lnlist = new List[model.getMode().key];
-		Map<Note, LongNote> lnup = new HashMap<Note, LongNote>();
+		// レーン毎の確定したLN。キーは始点のsection。同一レーンのLN同士は重ならない
+		final TreeMap<Double, LongNote>[] lnlist = new TreeMap[model.getMode().key];
+		// 対応するLNより先に定義されたLN終端音。同じ位置に複数ある場合は最初の定義を使う
+		final Map<Long, LongNote> lnup = new HashMap<Long, LongNote>();
 
 		model.setBanner(bmson.info.banner_image);
 		model.setBackbmp(bmson.info.back_image);
@@ -213,33 +218,17 @@ public class BMSONDecoder extends ChartDecoder {
 					tl.addBackGroundNote(new NormalNote(id, starttime, duration));
 				} else if (n.up) {
 					// LN終端音定義
-					boolean assigned = false;
-					if (lnlist[key] != null) {
-						final double section = (n.y / resolution);
-						for (LongNote ln : lnlist[key]) {
-							if (section == ln.getPair().getSection()) {
-								ln.getPair().setWav(id);
-								ln.getPair().setMicroStarttime(starttime);
-								ln.getPair().setMicroDuration(duration);
-								assigned = true;
-								break;
-							}
-						}
-					}
-					if(!assigned) {
-						lnup.put(n, new LongNote(id, starttime, duration));
+					final double section = n.y / resolution;
+					final LongNote ln = findLongNote(lnlist[key], section);
+					if (ln != null && section == ln.getPair().getSection()) {
+						ln.getPair().setWav(id);
+						ln.getPair().setMicroStarttime(starttime);
+						ln.getPair().setMicroDuration(duration);
+					} else {
+						lnup.putIfAbsent(positionKey(n.x, n.y), new LongNote(id, starttime, duration));
 					}
 				} else {
-					boolean insideln = false;
-					if (lnlist[key] != null) {
-						final double section = (n.y / resolution);
-						for (LongNote ln : lnlist[key]) {
-							if (ln.getSection() < section && section <= ln.getPair().getSection()) {
-								insideln = true;
-								break;
-							}
-						}
-					}
+					final boolean insideln = findLongNote(lnlist[key], n.y / resolution) != null;
 
 					if (insideln) {
 						log.add(new DecodeLog(WARNING,
@@ -275,13 +264,7 @@ public class BMSONDecoder extends ChartDecoder {
 									tl.setNote(key, ln);
 									// ln.setDuration(end.getTime() -
 									// start.getTime());
-									LongNote lnend = null;
-									for (Entry<bms.model.bmson.Note, LongNote> up : lnup.entrySet()) {
-										if (up.getKey().y == n.y + n.l && up.getKey().x == n.x) {
-											lnend = up.getValue();
-											break;
-										}
-									}
+									LongNote lnend = lnup.get(positionKey(n.x, n.y + n.l));
 									if(lnend == null) {
 										lnend = new LongNote(-2);
 									}
@@ -290,9 +273,9 @@ public class BMSONDecoder extends ChartDecoder {
 									ln.setType(n.t > 0 && n.t <= 3 ? n.t : model.getLnmode());
 									ln.setPair(lnend);
 									if (lnlist[key] == null) {
-										lnlist[key] = new ArrayList<LongNote>();
+										lnlist[key] = new TreeMap<Double, LongNote>();
 									}
-									lnlist[key].add(ln);
+									lnlist[key].put(ln.getSection(), ln);
 								}
 							}
 						} else {
@@ -341,16 +324,7 @@ public class BMSONDecoder extends ChartDecoder {
 
 				final int key = n.x > 0 && n.x <= keyassign.length ? keyassign[n.x - 1] : -1;
 				if (key >= 0) {
-					boolean insideln = false;
-					if (lnlist[key] != null) {
-						final double section = (n.y / resolution);
-						for (LongNote ln : lnlist[key]) {
-							if (ln.getSection() < section && section <= ln.getPair().getSection()) {
-								insideln = true;
-								break;
-							}
-						}
-					}
+					final boolean insideln = findLongNote(lnlist[key], n.y / resolution) != null;
 
 					if (insideln) {
 						log.add(new DecodeLog(WARNING,
@@ -445,6 +419,18 @@ public class BMSONDecoder extends ChartDecoder {
 		model.setChartInformation(new ChartInformation(info.source, lntype, info.selectedRandoms));
 		printLog(location);
 		return model;
+	}
+
+	/**
+	 * 指定位置を範囲内(始点は含まず、終点は含む)に持つLNを返す。存在しない場合はnull
+	 */
+	private static LongNote findLongNote(TreeMap<Double, LongNote> lns, double section) {
+		final Entry<Double, LongNote> entry = lns != null ? lns.lowerEntry(section) : null;
+		return entry != null && section <= entry.getValue().getPair().getSection() ? entry.getValue() : null;
+	}
+
+	private static long positionKey(int x, int y) {
+		return ((long) x << 32) | y;
 	}
 
 	private boolean validate(Bmson bmson) {

@@ -598,6 +598,12 @@ public class BMSDecoder extends ChartDecoder {
     }
 
     public String encodingFromGarbled(byte[] bytes, int length) {
+        final byte[] sample = extractEncodingSample(bytes, length);
+        if (sample != null) {
+            bytes = sample;
+            length = sample.length;
+        }
+
         List<Charset> encodingsToTry = new ArrayList<>();
         encodingsToTry.add(Charset.forName("EUC-KR")); // 韓国語環境のBMSEが出力するため2010年以前にしばしば見られた
         encodingsToTry.add(Charset.forName("MS932")); // SHIFT-JIS
@@ -649,6 +655,41 @@ public class BMSDecoder extends ChartDecoder {
         return "MS932";
     }
     
+    /**
+     * 文字コードの推測に必要な、非ASCII文字を含む行だけを抜き出す。
+     * ASCIIのみの行はEUC-KR, MS932, MS949, UTF-8のいずれでも同じ結果になるため、調べる必要がない。
+     *
+     * @return 抜き出したByte列。UTF-16/32の可能性がある場合や、BMSとして不自然な場合はnull
+     */
+    private static byte[] extractEncodingSample(byte[] bytes, int length) {
+        final ByteArrayOutputStream sample = new ByteArrayOutputStream();
+        // 改行の有無のチェックを、全体を調べた場合と同じ結果にする
+        sample.write('\n');
+        boolean hasBmsChar = false;
+        boolean nonAscii = false;
+        int lineStart = 0;
+        for (int i = 0; i < length; i++) {
+            final byte b = bytes[i];
+            if (b == 0) {
+                return null;
+            }
+            if (b < 0) {
+                nonAscii = true;
+            } else if (b == '\n' || b == '\r' || b == '#') {
+                hasBmsChar = true;
+            }
+            if (b == '\n' || i == length - 1) {
+                // 末尾の欠落を許容する範囲(4バイト未満)がずれないよう、末尾にかかる行は必ず残す
+                if (nonAscii || i >= length - 4) {
+                    sample.write(bytes, lineStart, i + 1 - lineStart);
+                }
+                lineStart = i + 1;
+                nonAscii = false;
+            }
+        }
+        return hasBmsChar ? sample.toByteArray() : null;
+    }
+
     public String detectEncoding(byte[] bytes) {
     	return detectEncoding(bytes, bytes.length);
     }
