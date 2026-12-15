@@ -411,16 +411,7 @@ public class Section {
 				this.processData(line, (pos, data) -> {
 					// long note
 					final TimeLine tl = getTimeLine(sectionnum + rate * pos);
-					boolean insideln = false;
-					if (!insideln && lnlist[key] != null) {
-						final double section = tl.getSection();
-						for (LongNote ln : lnlist[key]) {
-							if (ln.getSection() <= section && section <= ln.getPair().getSection()) {
-								insideln = true;
-								break;
-							}
-						}
-					}
+					final boolean insideln = isInsideLongNote(lnlist[key], tl.getSection());
 
 					if(!insideln) {
 						// LN処理
@@ -495,16 +486,7 @@ public class Section {
 				// mine note
 				this.processData(line, (pos, data) -> {
 					final TimeLine tl = getTimeLine(sectionnum + rate * pos);
-					boolean insideln = tl.existNote(key);
-					if (!insideln && lnlist[key] != null) {
-						final double section = tl.getSection();
-						for (LongNote ln : lnlist[key]) {
-							if (ln.getSection() <= section && section <= ln.getPair().getSection()) {
-								insideln = true;
-								break;
-							}
-						}
-					}
+					final boolean insideln = tl.existNote(key) || isInsideLongNote(lnlist[key], tl.getSection());
 
 					if(!insideln) {
 						if(base == 62) {
@@ -539,6 +521,28 @@ public class Section {
 		}
 	}
 	
+	/**
+	 * 指定位置が既に確定したLNの範囲内(始点、終点を含む)かどうかを返す。
+	 * LNは終端が処理された小節の順にリストへ追加されるため、終端がこの小節より前のLNが
+	 * 見つかった時点で、それ以前のLNは全てこの小節より前に終わっている。
+	 */
+	private boolean isInsideLongNote(List<LongNote> lns, double section) {
+		if (lns == null) {
+			return false;
+		}
+		for (int i = lns.size() - 1; i >= 0; i--) {
+			final LongNote ln = lns.get(i);
+			final double end = ln.getPair().getSection();
+			if (end < sectionnum) {
+				return false;
+			}
+			if (ln.getSection() <= section && section <= end) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private TimeLine getTimeLine(double section) {
 		final TimeLineEntry tlc = tlcache.get(section);
 		if (tlc != null) {
