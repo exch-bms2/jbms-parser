@@ -134,7 +134,7 @@ public class Section {
 					if (bpmIndex >= 0) {
 						bpmchange.put(pos, bpmtable.valueAt(bpmIndex));
 					} else {
-						log.add(new DecodeLog(WARNING, "未定義のBPM変化を参照しています : " + toId(data)));
+						log.add(new DecodeLog(WARNING, "未定義のBPM変化を参照しています : " + toId(data, base)));
 					}
 				});
 				break;
@@ -145,7 +145,7 @@ public class Section {
 					if (stopIndex >= 0) {
 						stop.put(pos, stoptable.valueAt(stopIndex));
 					} else {
-						log.add(new DecodeLog(WARNING, "未定義のSTOPを参照しています : " + toId(data)));
+						log.add(new DecodeLog(WARNING, "未定義のSTOPを参照しています : " + toId(data, base)));
 					}
 				});
 				break;
@@ -156,7 +156,7 @@ public class Section {
 					if (scrollIndex >= 0) {
 						scroll.put(pos, scrolltable.valueAt(scrollIndex));
 					} else {
-						log.add(new DecodeLog(WARNING, "未定義のSCROLLを参照しています : " + toId(data)));
+						log.add(new DecodeLog(WARNING, "未定義のSCROLLを参照しています : " + toId(data, base)));
 					}
 				});
 				break;
@@ -166,7 +166,7 @@ public class Section {
 					if (speedIndex >= 0) {
 						speed.put(pos, speedtable.valueAt(speedIndex));
 					} else {
-						log.add(new DecodeLog(WARNING, "未定義のSPEEDを参照しています : " + toId(data)));
+						log.add(new DecodeLog(WARNING, "未定義のSPEEDを参照しています : " + toId(data, base)));
 					}
 				});
 				break;
@@ -270,12 +270,18 @@ public class Section {
 	/**
 	 * 定義番号を譜面上の2桁の表記に変換する
 	 */
-	private String toId(int data) {
-		if (model.getBase() == 62) {
+	static String toId(int data, int base) {
+		if (base == 62) {
 			return ChartDecoder.toBase62(data);
 		}
 		final String id = Integer.toString(data, 36).toUpperCase(Locale.ROOT);
 		return id.length() < 2 ? "0" + id : id;
+	}
+
+	private static void checkWav(int[] wavmap, int data, BitSet undefinedWavs) {
+		if (wavmap[data] == -2) {
+			undefinedWavs.set(data);
+		}
 	}
 
 	private static String noteName(Note note) {
@@ -299,8 +305,11 @@ public class Section {
 
 	/**
 	 * SectionモデルからTimeLineモデルを作成し、BMSModelに登録する
+	 *
+	 * @param undefinedWavs
+	 *            ノートから参照されている未定義の#WAVの番号を追加する
 	 */
-	public void makeTimeLines(int[] wavmap, int[] bgamap, TimeLineTreeMap tlcache, List<LongNote>[] lnlist, LongNote[] startln, TimeLine[] lastNoteTimeLine) {
+	public void makeTimeLines(int[] wavmap, int[] bgamap, TimeLineTreeMap tlcache, List<LongNote>[] lnlist, LongNote[] startln, TimeLine[] lastNoteTimeLine, BitSet undefinedWavs) {
 		final int lnobj = model.getLnobj();
 		final int lnmode = model.getLnmode();
 		this.tlcache = tlcache;
@@ -436,8 +445,12 @@ public class Section {
 								log.add(new DecodeLog(WARNING, "LNオブジェクトの対応が取れません。レーン: " + (key + 1)
 										+ " - Time(ms):" + tl2.getTime()));
 							}
+						} else {
+							log.add(new DecodeLog(WARNING, "LNオブジェクトに対応する始点のノートがありません。レーン: " + (key + 1)
+									+ " - Time(ms):" + tl.getTime()));
 						}
 					} else {
+						checkWav(wavmap, data, undefinedWavs);
 						tl.setNote(key, new NormalNote(wavmap[data]));
 						lastNoteTimeLine[key] = tl;
 					}							
@@ -445,6 +458,7 @@ public class Section {
 				break;				
 			case P1_INVISIBLE_KEY_BASE:
 				this.processData(line, (pos, data) -> {
+					checkWav(wavmap, data, undefinedWavs);
 					getTimeLine(sectionnum + rate * pos).setHiddenNote(key, new NormalNote(wavmap[data]));
 				});
 				break;				
@@ -465,6 +479,7 @@ public class Section {
 									tl.addBackGroundNote(note);
 								}								
 						}
+						checkWav(wavmap, data, undefinedWavs);
 						LongNote ln = new LongNote(wavmap[data]);
 						tl.setNote(key, ln);
 						startln[key] = ln;
@@ -544,6 +559,7 @@ public class Section {
 			case LANE_AUTOPLAY:
 				// BGレーン
 				this.processData(line, (pos, data) -> {
+					checkWav(wavmap, data, undefinedWavs);
 					getTimeLine(sectionnum + rate * pos).addBackGroundNote(new NormalNote(wavmap[data]));
 				});
 				break;

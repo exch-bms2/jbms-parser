@@ -17,6 +17,8 @@ import bms.model.TimeLineTreeMap.TimeLineEntry;
 import bms.model.bmson.*;
 import bms.model.bmson.Note;
 
+import com.fasterxml.jackson.core.JsonLocation;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
@@ -64,8 +66,15 @@ public class BMSONDecoder extends ChartDecoder {
 						Bmson.class);
 			}
 			model.setSHA256(BMSDecoder.convertHexString(digest.digest()));
+		} catch (JsonProcessingException e) {
+			final JsonLocation position = e.getLocation();
+			log.add(new DecodeLog(ERROR, "BMSONの解析に失敗しました : " + e.getOriginalMessage()
+					+ (position != null ? " - line : " + position.getLineNr() + " column : " + position.getColumnNr() : "")));
+			printLog(location);
+			return null;
 		} catch (NoSuchAlgorithmException | IOException e) {
-			e.printStackTrace();
+			log.add(new DecodeLog(ERROR, "BMSONファイルの読み込みに失敗しました : " + e.getClass().getName() + " - " + e.getMessage()));
+			printLog(location);
 			return null;
 		}
 		if (!validate(bmson)) {

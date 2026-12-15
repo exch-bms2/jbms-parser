@@ -383,6 +383,10 @@ public class BMSDecoder extends ChartDecoder {
 				}
 			}
 			
+			if (!skip.isEmpty()) {
+				log.add(new DecodeLog(WARNING, "#IFに対応する#ENDIFが定義されていません"));
+			}
+
 			model.setWavList(wavlist.toArray(new String[wavlist.size()]));
 			model.setBgaList(bgalist.toArray(new String[bgalist.size()]));
 
@@ -401,8 +405,15 @@ public class BMSDecoder extends ChartDecoder {
 			final TimeLine basetl = new TimeLine(0, 0, model.getMode().key);
 			basetl.setBPM(model.getBpm());
 			timelines.put(0.0, 0.0, basetl);
+			final BitSet undefinedWavs = new BitSet();
 			for (Section section : sections) {
-				section.makeTimeLines(wm, bm, timelines, lnlist, lnendstatus, lastNoteTimeLine);
+				section.makeTimeLines(wm, bm, timelines, lnlist, lnendstatus, lastNoteTimeLine, undefinedWavs);
+			}
+			if (!undefinedWavs.isEmpty()) {
+				// 無音ノートとして多用されることがあるため、1件にまとめる
+				final StringJoiner ids = new StringJoiner(", ");
+				undefinedWavs.stream().forEach(id -> ids.add(Section.toId(id, model.getBase())));
+				log.add(new DecodeLog(WARNING, "未定義の#WAVを参照しています : " + ids));
 			}
 			// Logger.getGlobal().info(
 			// "Section生成時間(ms) :" + (System.currentTimeMillis() - time));

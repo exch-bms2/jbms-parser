@@ -1,6 +1,7 @@
 package bms.model;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -81,6 +82,23 @@ public final class DecodeLogTest {
         expectBms("#00151:01\n#001D1:0001\n#00251:01\n", "LN内に地雷ノートが存在します。レーン: 1 - Time(ms):3000");
         expectBms("#00151:01\n#00111:0001\n#00251:01\n", "LN内に通常ノートが存在します。レーン: 1 - Time(ms):3000");
 
+        // 始点のないLNオブジェクト
+        expectBms("#LNOBJ ZZ\n#00111:ZZ\n", "LNオブジェクトに対応する始点のノートがありません。レーン: 1 - Time(ms):2000");
+        expectBms("#LNOBJ ZZ\n#00111:01ZZ\n");
+
+        // 未定義の#WAVは、参照数によらず1件にまとめる。LN終端とLNオブジェクトは対象外
+        expectBms("#00111:0203\n#00201:ZZ020A02\n#00331:0B\n#00451:0C0D\n",
+                "未定義の#WAVを参照しています : 02, 03, 0A, 0B, 0C, ZZ");
+        expectBms("#BASE 62\n#00111:zZ\n", "未定義の#WAVを参照しています : zZ");
+
+        // 閉じていない#IF
+        expectBms("#RANDOM 1\n#IF 1\n" + NOTE, "#IFに対応する#ENDIFが定義されていません");
+        expectBms("#RANDOM 1\n#IF 1\n#ENDIF\n" + NOTE);
+
+        expectBmsonError("{\"info\": {\n,,,", "BMSONの解析に失敗しました : ");
+        expectBmsonError("", "BMSONの解析に失敗しました : ");
+        expectError(new PathChartSource(Path.of("no-such-file.bmson")), "BMSONファイルの読み込みに失敗しました : ");
+
         expectBmson(", \"judge_rank\": -1", "", "judge_rankが0未満です。judge_rank = -1");
         expectBmson("", ", \"bpm_events\": [{\"y\": 0, \"bpm\": 0}]", "0以下のBPMはサポートされていません - y : 0 bpm : 0.0");
         expectBmson("", ", \"stop_events\": [{\"y\": 0, \"duration\": -5}]",
@@ -97,6 +115,21 @@ public final class DecodeLogTest {
     private static void expectBmson(String info, String events, String... warnings) {
         String chart = "{\"info\": {\"title\": \"Test\", \"init_bpm\": 120" + info + "}" + events + "}";
         expect(new BMSONDecoder(0), new ByteArrayChartSource("test.bmson", chart.getBytes(StandardCharsets.UTF_8)), warnings);
+    }
+
+    private static void expectBmsonError(String chart, String prefix) {
+        expectError(new ByteArrayChartSource("test.bmson", chart.getBytes(StandardCharsets.UTF_8)), prefix);
+    }
+
+    private static void expectError(ChartSource source, String prefix) {
+        published.clear();
+        ChartDecoder decoder = new BMSONDecoder(0);
+        BMSModel model = decoder.decode(source);
+        DecodeLog[] logs = decoder.getDecodeLog();
+        if (model != null || logs.length != 1 || logs[0].getState() != DecodeLog.State.ERROR
+                || !logs[0].getMessage().startsWith(prefix) || published.size() != 1) {
+            throw new AssertionError("Expected an error starting with " + prefix + ", got " + published);
+        }
     }
 
     /**
